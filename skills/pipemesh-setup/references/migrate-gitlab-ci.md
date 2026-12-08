@@ -74,6 +74,7 @@ can't be connected yet; a repository that moved to GitHub but kept its
 | `GIT_STRATEGY: none` | `checkout: false` (the default of every job type but `build`) |
 | `GIT_DEPTH:` | nothing: the clone is one commit deep; a job that needs history fetches it itself |
 | `rules: - if: $CI_COMMIT_BRANCH =~ /^release/` (other branches) | not supported: only the branch the repository was added with is watched — ask (tags or a manual workflow) |
+| `rules: - if: $CI_COMMIT_MESSAGE =~ /…/`, or a script that reads `$CI_COMMIT_MESSAGE`, `$CI_COMMIT_AUTHOR` or `$CI_COMMIT_TIMESTAMP` (`[skip tests]`, a changelog line) | the job must be a `job_type: task`: a `build` or `deploy` doesn't get those three, since they aren't in its fingerprint and a reused build would hand a pass decided by one commit's message to the next. Keep the condition in the task's script |
 | `only:` / `except:` | same mapping as `rules:` |
 | `when: manual` | no per-job manual key. Operators hold promotions into a job from the board ("Disable promotions…"); see onboarding.md → Holding production. For manual one-offs, a workflow with no trigger |
 | `when: always` / `on_failure` | no equivalent; `allow_failure: true` keeps a red job from blocking |
@@ -101,7 +102,9 @@ can't be connected yet; a repository that moved to GitHub but kept its
 ## Variables
 
 Set: `CI_COMMIT_SHA`, `CI_COMMIT_SHORT_SHA`, `CI_COMMIT_REF_NAME`,
-`CI_COMMIT_MESSAGE`, `CI_COMMIT_TAG` (tag runs), `CI_PIPELINE_SOURCE`
+`CI_COMMIT_TAG` (tag runs), `CI_COMMIT_MESSAGE`, `CI_COMMIT_AUTHOR` and
+`CI_COMMIT_TIMESTAMP` (a `job_type: task` only; a `build` or `deploy`
+doesn't get them), `CI_PIPELINE_SOURCE`
 (`merge_request_event`, `push` for tags, `schedule`, `web`; unset on
 pipeline revisions), `CI_MERGE_REQUEST_IID` and
 `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` (PRs), `CI_JOB_NAME`. **Not

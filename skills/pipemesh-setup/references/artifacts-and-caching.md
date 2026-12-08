@@ -595,9 +595,14 @@ read-only on pull-request runs.
 
 ## Runtime variables
 
-Every job has: `CI_COMMIT_SHA`, `CI_COMMIT_SHORT_SHA` (8 chars),
-`CI_COMMIT_REF_NAME`, `CI_COMMIT_MESSAGE`, `CI_COMMIT_AUTHOR`,
-`CI_COMMIT_TIMESTAMP`, `CI_JOB_NAME`, the body's and job's
+Every job gets its commit: `CI_COMMIT_SHA`, `CI_COMMIT_SHORT_SHA`
+(8 chars), `CI_COMMIT_REF_NAME`, and `CI_COMMIT_TAG` on a tag. A
+`job_type: task` also gets `CI_COMMIT_MESSAGE`, `CI_COMMIT_AUTHOR` and
+`CI_COMMIT_TIMESTAMP`; a `build` or `deploy` doesn't. They aren't in the
+fingerprint, so a build that skipped its tests on `[skip tests]` would
+hand that pass to the next commit, whose message says otherwise: a job
+that reads the commit message, author or time is a task. Every job also
+has `CI_JOB_NAME`, the body's and job's
 `env:`, its `vars:`, workflow inputs (under their own names), matrix values
 (shell-safe names), and `PIPEMESH_<CONSUME_PATH>` per consumed entry.
 `$PIPEMESH_WORKSPACE` is the workspace root (a shell variable — export
