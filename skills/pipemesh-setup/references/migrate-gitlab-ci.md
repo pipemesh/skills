@@ -36,9 +36,14 @@ can't be connected yet; a repository that moved to GitHub but kept its
    (`true`, `false` or a list), and a file left out isn't in the
    workspace. A `build` defaults to the whole tree; a `deploy` or
    `task` to nothing. List
-   what each script reads. The clone is one commit deep (GitLab's
-   `GIT_DEPTH: 1`): a script that diffs against history fetches it
-   itself, or, in a monorepo, runs every task on the tool's cache.
+   what each script reads. A `build` or `deploy` gets its files and
+   **no `.git`**: no repository, history or remote, so a script that runs
+   git (`git describe`, `git diff`, a check of the tree) is a `task`, or
+   takes what it needs as a declared input. A task keeps the repository's
+   token in `origin` and its usual depth (one commit on runners, GitLab's
+   `GIT_DEPTH: 1`; the whole history on CodeBuild): a task that diffs
+   against history fetches it itself, or, in a monorepo, runs every task
+   on the tool's cache.
 5. **No anchors, `extends:` or hidden `.jobs`.** Reuse a whole job with
    `!ref` (a job kept on its own says `type: job`); vary it with a
    component (`uses:` + `with:`).
@@ -72,7 +77,7 @@ can't be connected yet; a repository that moved to GitHub but kept its
 | `rules: - if: $CI_PIPELINE_SOURCE == "schedule"` | workflow `on: schedule`, `cron:` from the GitLab schedule (UTC) |
 | `rules: - changes:` (`path/**`) | `path` in the `checkout:` of a `build` (reuses while `path` is unchanged) or a `deploy` (skips while unchanged) |
 | `GIT_STRATEGY: none` | `checkout: false` (the default of every job type but `build`) |
-| `GIT_DEPTH:` | nothing: the clone is one commit deep; a job that needs history fetches it itself |
+| `GIT_DEPTH:` | nothing: a `build` or `deploy` has no `.git` at all; a task is one commit deep on runners (the whole history on CodeBuild) and fetches more history itself |
 | `rules: - if: $CI_COMMIT_BRANCH =~ /^release/` (other branches) | not supported: only the branch the repository was added with is watched — ask (tags or a manual workflow) |
 | `rules: - if: $CI_COMMIT_MESSAGE =~ /…/`, or a script that reads `$CI_COMMIT_MESSAGE`, `$CI_COMMIT_AUTHOR` or `$CI_COMMIT_TIMESTAMP` (`[skip tests]`, a changelog line) | the job must be a `job_type: task`: a `build` or `deploy` doesn't get those three, since they aren't in its fingerprint and a reused build would hand a pass decided by one commit's message to the next. Keep the condition in the task's script |
 | `only:` / `except:` | same mapping as `rules:` |
