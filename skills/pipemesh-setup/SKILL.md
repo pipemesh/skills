@@ -295,7 +295,11 @@ The rules that most often go wrong — they differ from other CI systems:
    libraries, the root config). A deploy lists its deploy directory
    (`deploy/`, `charts/app`) and gets the artifact through `consumes:`.
    A task that only reads the commit checks out nothing (`git log -1`
-   works). The clone is one commit deep: a job that needs history
+   works). A build or deploy gets its files and no `.git` (no
+   repository, history or remote): a job that runs git (`git describe`,
+   `git diff`, a check of the tree) is a task, or takes what it needs as
+   a declared input. A task keeps `origin` and is one commit deep on
+   runners (the whole history on CodeBuild); one that needs history
    fetches it itself (`git fetch --filter=blob:none --unshallow origin
    "+refs/heads/$t:refs/remotes/origin/$t"`, a few MB) before
    `git merge-base`.

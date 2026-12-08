@@ -381,8 +381,14 @@ checkout:                 # everything but these
   Markdown file. `"**"` stands in a list only beside an exclusion; a list
   of exclusions alone is a load error. Quote them in YAML (`- "!docs"`):
   a bare `!` starts a tag.
-- **One commit deep**: the fetch holds the job's commit only, even with
-  `checkout: false`. A job that needs history fetches it itself:
+- **No `.git` in a build or deploy**: Pipemesh fetches the commit one
+  deep, with only the checked-out files' contents, and leaves the job its
+  files: no repository, history or remote. A job that runs git
+  (`git describe`, `git ls-files`, a script that checks the tree) is a
+  task, or takes what it needs as a declared input.
+- **A task keeps its repository**: `origin` holds the repository's token,
+  one commit deep on runners (the whole history on CodeBuild), even with
+  `checkout: false`. A task that needs history fetches it itself:
   `git fetch --filter=blob:none --unshallow origin
   "+refs/heads/$t:refs/remotes/origin/$t"` (history without file
   contents, a few MB), then `git merge-base`.
