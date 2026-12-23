@@ -454,7 +454,7 @@ offered waits, with the reason on its card.
 - **pipemesh.io** offers `linux-arm64-*` and `linux-amd64-*`, each ending
   in `micro`, `small`, `medium`, `large` or `xlarge`, smallest first. All
   have a Docker daemon. A job without `runner:` runs on
-  `linux-arm64-small`. Start there and move a job that runs out of memory
+  `linux-amd64-small`. Start there and move a job that runs out of memory
   one name up.
 - **A self-hosted instance** has its own names and its own Default
   runner. They're listed in **Pipemesh admin → Runners**, with a

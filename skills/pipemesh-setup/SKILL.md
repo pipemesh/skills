@@ -365,10 +365,10 @@ The rules that most often go wrong — they differ from other CI systems:
    Dockerfile; a job runs in it by consuming it and naming it
    (`consumes: { BUILD_IMAGE: build_ci/ci_image }` and
    `image: !env BUILD_IMAGE`). What a job builds is its
-   runner's architecture — check the deploy target's and ask if it's
-   amd64. Which runners exist, and what each one is, is the instance's
+   runner's architecture — check the deploy target's and ask when
+   they differ. Which runners exist, and what each one is, is the instance's
    to say (definition.md → *Runners*): on pipemesh.io a job without
-   `runner:` runs on arm64. On a self-hosted instance ask its admin; a
+   `runner:` runs on amd64. On a self-hosted instance ask its admin; a
    job's default image there is `ghcr.io/pipemesh/runner`.
 10. **Pull-request runs never save caches; they restore what the
    default-branch jobs saved with the same cache `paths:`.** Key on

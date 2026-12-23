@@ -241,12 +241,13 @@ pipeline:
 - An image build is a `build`, not a deploy: the image is an output
   that the deploys ship.
 - Helm/kubectl aren't in the job image; install them in the script
-  (pinned version, the build for the runner's architecture — `linux-arm64`
-  by default) or run the deploy in an image
+  (pinned version, the build for the runner's architecture — amd64 by
+  default on pipemesh.io) or run the deploy in an image
   that has them plus bash, git, curl and tar.
-- The image is the build job's runner's architecture: **arm64** by
-  default. If the cluster runs amd64 nodes, see artifacts-and-caching.md
-  → Images (a `linux-amd64-*` runner builds it natively).
+- The image is the build job's runner's architecture: **amd64** by
+  default on pipemesh.io. If the cluster runs arm64 nodes, see
+  artifacts-and-caching.md → Images (a `linux-arm64-*` runner builds it
+  natively).
 - An `oci` entry with `build:` is for CI images Pipemesh keeps (pattern 8),
   not for images your cluster pulls.
 

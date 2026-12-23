@@ -164,28 +164,29 @@ Pipemesh mints for one job), so an image a cluster or platform pulls is
 always case 1.
 
 **Architecture first.** A job runs on its runner's architecture, which
-is the instance's to say: on pipemesh.io, arm64 unless the job names a
-`linux-amd64-*` runner; on a self-hosted instance, ask its admin.
+is the instance's to say: on pipemesh.io, amd64 unless the job names a
+`linux-arm64-*` runner; on a self-hosted instance, ask its admin.
 Every `image:` needs a variant for the job's architecture (the official
 language images have both), and what a job builds — `docker build` and
 images Pipemesh builds, native modules `npm ci` compiles or downloads,
 prebuilt output such as `vercel build`'s — is its runner's architecture
-unless the job asks for another platform. When the deploy target is
-amd64 (most x86 clusters, many PaaS runtimes), ask the user which way
-to go:
+unless the job asks for another platform. When the deploy target's
+architecture isn't the runner's (arm64 Graviton nodes from an amd64
+runner, say), ask the user which way to go:
 
-- **Build on amd64**: an amd64 runner (`runner: linux-amd64-medium` on
-  pipemesh.io) on the job that builds it — native, no emulation; an image Pipemesh builds
-  there (`build:`) is amd64.
+- **Build on the target's architecture**: a runner that has it (on
+  pipemesh.io `runner: linux-arm64-small` for arm64) on the job that
+  builds it — native, no emulation; an image Pipemesh builds there
+  (`build:`) has it too.
 - **Cross-compile** where the toolchain can (Go with `GOARCH`, a JVM
   jar, a JS bundle): a `FROM --platform=$BUILDPLATFORM` build stage
   compiles for the target, no emulation needed.
-- **Emulate** (on a runner whose Docker may run privileged containers): `docker run --privileged --rm tonistiigi/binfmt --install amd64`,
-  then `docker buildx build --platform linux/amd64 --push --metadata-file meta.json …`
+- **Emulate** (on a runner whose Docker may run privileged containers): `docker run --privileged --rm tonistiigi/binfmt --install arm64`,
+  then `docker buildx build --platform linux/arm64 --push --metadata-file meta.json …`
   (several times slower for emulated `RUN` steps). For one tag with
   both platforms, `docker buildx create --use` first and pass
   `--platform linux/amd64,linux/arm64`.
-- **Deploy arm64** (Graviton nodes) and keep the native build.
+- **Deploy on the runner's architecture** and keep the native build.
 - **Build elsewhere**: a runner of their own (`runner: <name>`), or keep
   the image build in GitHub Actions (`github_actions:` on the build
   job).
@@ -194,7 +195,7 @@ An image Pipemesh builds (`build:`) is its runner's architecture. Platforms that
 remotely (`flyctl deploy --remote-only`, `vercel deploy` without
 `--prebuilt`) are unaffected. A cache key whose files are native builds
 names the architecture when jobs of both share it
-(`deps-amd64-${checksum:package-lock.json}`). Details:
+(`deps-arm64-${checksum:package-lock.json}`). Details:
 pipemesh.io/docs/hosted-runners → *Building for both architectures*.
 
 **1. An image your cluster or platform deploys** (ECR, GHCR, Docker
@@ -281,7 +282,7 @@ api_image:
   env:
     REPO: ghcr.io/acme/shop-api
   script: |
-    curl -fsSL https://github.com/google/go-containerregistry/releases/download/v0.22.0/go-containerregistry_Linux_arm64.tar.gz | tar -xz -C /usr/local/bin crane   # on PATH: the check uses it
+    curl -fsSL https://github.com/google/go-containerregistry/releases/download/v0.22.0/go-containerregistry_Linux_$(uname -m | sed s/aarch64/arm64/).tar.gz | tar -xz -C /usr/local/bin crane   # on PATH: the check uses it
     echo "$REGISTRY_TOKEN" | crane auth login ghcr.io -u acme-ci --password-stdin
     ./gradlew jib -Djib.to.image="$REPO:$CI_COMMIT_SHORT_SHA"
     pipemesh produce oci api --ref "$REPO" --digest "$(cat build/jib-image.digest)"
@@ -291,7 +292,8 @@ api_image:
 
 Jib builds `linux/amd64` unless `jib.from.platforms` names others,
 whatever the runner's architecture; set it to what the target runs
-(and add `linux/arm64` when a Pipemesh job runs in the image).
+(and add `linux/arm64` when a job on an arm64 runner runs in the
+image).
 
 **`verify:` replaces the check for one key**, when the image was pushed
 with other tools or credentials, or when the key needs a stricter check
@@ -392,7 +394,7 @@ mirror_toolchain:
   env:
     UPSTREAM: registry.vendor.example/toolchain:4.2
   script: |
-    curl -fsSL https://github.com/google/go-containerregistry/releases/download/v0.22.0/go-containerregistry_Linux_arm64.tar.gz | tar -xz crane
+    curl -fsSL https://github.com/google/go-containerregistry/releases/download/v0.22.0/go-containerregistry_Linux_$(uname -m | sed s/aarch64/arm64/).tar.gz | tar -xz crane
     echo "$VENDOR_TOKEN" | ./crane auth login registry.vendor.example -u ci --password-stdin
     pipemesh login
     ./crane copy "$UPSTREAM" "$(pipemesh place toolchain)"
@@ -439,8 +441,8 @@ lint:
   Jib builds `linux/amd64` unless `jib.from.platforms` says otherwise,
   and a job on an arm64 runner that runs in the image
   (`image: !env NAME`) needs `linux/arm64`. The `crane` tarball is
-  `…_Linux_arm64` on arm64 runners, `…_Linux_x86_64` on amd64
-  ones.
+  `…_Linux_arm64` on arm64 runners, `…_Linux_x86_64` on amd64 ones:
+  the `uname -m` above picks it.
 - Where the registry lives doesn't change any of this: on a
   self-hosted instance it is Pipemesh's own (Zot, at the instance's
   host) unless its admin opted into ECR; on pipemesh.io it is ECR.

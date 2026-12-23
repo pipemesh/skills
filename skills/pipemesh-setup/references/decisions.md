@@ -93,11 +93,12 @@ question:
    child pipelines when services deploy independently and there are
    more than two or three of them.
 6. **Image architecture.** A job builds for its runner's architecture: on
-   pipemesh.io arm64, unless it names a `linux-amd64-*` runner. When the repository builds container images
-   or native binaries that run on amd64 machines, ask how to build them
-   — on an amd64 runner, cross-compile, emulate with QEMU, or deploy
-   arm64 (artifacts-and-caching.md → Images) — instead of silently
-   producing arm64 artifacts.
+   pipemesh.io amd64, unless it names a `linux-arm64-*` runner. When the
+   repository builds container images or native binaries that run on
+   arm64 machines (Graviton nodes, arm64 Lambda), ask how to build them
+   — on an arm64 runner, cross-compile, emulate with QEMU, or deploy
+   amd64 (artifacts-and-caching.md → Images) — instead of silently
+   producing amd64 artifacts.
 7. **What happens to the old CI.** Keep it running side by side for a
    while (safest; recommended), convert Actions workflows to be
    dispatched by Pipemesh, or remove them in the same PR.
