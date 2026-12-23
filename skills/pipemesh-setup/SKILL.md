@@ -140,8 +140,8 @@ the scripts and charts it runs, the files its `cd`, `cat`, `source` and
 artifacts move between jobs (upload/download, `artifacts:`, workspace
 persistence), what is cached and keyed on what, which cloud
 credentials are used (static keys vs OIDC), approvals before
-production, matrices, services (databases), Docker in jobs (→ `dockerd: true`),
-memory-hungry jobs (→ a bigger `runner:`), self-hosted runner labels,
+production, matrices, services (databases), Docker in jobs (→ a `runner:` with a
+Docker daemon), memory-hungry jobs (→ a bigger `runner:`), self-hosted runner labels,
 concurrency groups, and output people read (test results, coverage,
 screenshots: → `reports:` on the job that writes it). Also note what
 is *not* in CI but obviously part of the release (a deploy script the
@@ -364,12 +364,12 @@ The rules that most often go wrong — they differ from other CI systems:
    `build:` (it says `type: oci`) is a CI image Pipemesh builds from a
    Dockerfile; a job runs in it by consuming it and naming it
    (`consumes: { BUILD_IMAGE: build_ci/ci_image }` and
-   `image: !env BUILD_IMAGE`). Hosted runners are **arm64**
-   unless the job names a `linux-amd64-*` size: what a job builds is its
-   runner's architecture — check the deploy target's architecture and
-   ask if it's amd64. On a self-hosted instance a job without a size
-   runs on the architecture of the instance's runner (its admin knows),
-   and its default image is `ghcr.io/pipemesh/runner`.
+   `image: !env BUILD_IMAGE`). What a job builds is its
+   runner's architecture — check the deploy target's and ask if it's
+   amd64. Which runners exist, and what each one is, is the instance's
+   to say (definition.md → *Runners*): on pipemesh.io a job without
+   `runner:` runs on arm64. On a self-hosted instance ask its admin; a
+   job's default image there is `ghcr.io/pipemesh/runner`.
 10. **Pull-request runs never save caches; they restore what the
    default-branch jobs saved with the same cache `paths:`.** Key on
    `${checksum:<lockfile>}`, keep paths inside the workspace, and give
@@ -564,7 +564,7 @@ CLI says it doesn't know them.
 | Why did a job fail? | `npx pipemesh logs <job>` (`--rev=<n>` for an older run, `--follow` while it runs); a workflow run's job: `npx pipemesh@latest logs <workflow> --run=<n> [--job=<job>]` — every attempt, oldest first; `--job` may be left out when the workflow has one job; `npx pipemesh runs <workflow>` lists run numbers. A hosted job whose machine was reclaimed runs again, up to three attempts (a deploy never retries on its own); `npx pipemesh@latest logs <job>` and the board's job panel say why Pipemesh failed an earlier attempt ("the job's node was lost") |
 | What did a job make, and until when? | `npx pipemesh@latest artifacts <job> [--rev=<n>]` (a pipeline job) or `npx pipemesh@latest artifacts <workflow> --run=<n> [--job=<job>]` — what it produced and consumed, each with its expiry ("expires 2026-11-18", "kept: one of the job's two latest runs", "never expires", "expired 2026-10-03"), and its reports with their state |
 | Is storage full? | `npx pipemesh@latest storage [--org=<path>]` — the organization (named: `--org=`, else `PIPEMESH_DEFAULT_ORG`, else `npx pipemesh org default <path>`)'s artifact and cache storage against its caps, artifact retention, cache eviction and the per-pipeline cache limit; it warns from 90% |
-| Are we out of build minutes? | `npx pipemesh@latest compute [--org=<path>]` — the organization's build minutes this month against its allowance, concurrent builds and the vCPU cap, minutes by runner |
+| Are we out of build minutes? | `npx pipemesh@latest compute [--org=<path>]` — the organization's vCPU-minutes this month against its allowance, the vCPU and jobs at once against their caps, usage by runner |
 | What do I put in a cloud trust? | `npx pipemesh identity` — the issuer and each job's subject (never compose one) |
 | Anything no command answers | `npx pipemesh@latest api [method] <path>` (`/api/…`; `--data=<json>`, `--data=@file` or `--data=@-` for a body) — the CLI makes the call signed in as the user and prints the answer (JSON indented, tokens masked). Only GET without asking: ask the user before any other method |
 | What went to production today? | `npx pipemesh deployments --since=today` (`--all` across the user's repositories) |
@@ -595,7 +595,7 @@ only reads them. When one is in the way:
   suggest asking a Pipemesh admin to raise the cap or shorten
   retention. Expired artifacts are deleted every hour.
 - A job is *queued · held* over a compute limit: `npx pipemesh@latest
-  compute --org=<path>` shows which; it starts once its size fits or the month rolls
+  compute --org=<path>` shows which; it starts once there is room or the month rolls
   over, or a Pipemesh admin raises the limit.
 - A consumer failed with "consumes DIST: build/dist expired on <date> —
   re-run build at revision N to make it again":

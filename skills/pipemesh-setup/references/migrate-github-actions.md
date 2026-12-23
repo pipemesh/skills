@@ -49,11 +49,11 @@ job.
 | --- | --- |
 | `jobs.<id>` | a job with an explicit `job_type:` — every converted job gets one, since a job without it doesn't load (decisions.md → *Choosing each job's job_type*); ids become lowercase `[a-z0-9_-]` (`deploy-staging` → `deploy_staging` or keep the hyphen) |
 | `needs:` | `needs:` — plus `consumes:` where an output is passed |
-| `runs-on: ubuntu-*` | `runner: linux-amd64-small` (x86-64, like GitHub's), or nothing for the arm64 default (`linux-arm64-small`) when the job's tools have arm64 builds — prefer arm64 for new work, keep amd64 for what downloads x86-64 binaries or must ship amd64 natively. Pick `image:` for the toolchain. More memory or cores: the `-medium` size |
-| `runs-on: ubuntu-*-arm` | nothing (the arm64 default) |
-| `runs-on: ubuntu-*-xl` / larger GitHub runners | the `-medium` size (4 vCPU / 13 GiB); `-large` (8 vCPU / 26 GiB) is on request, so ask the user before writing it; there is no larger hosted size |
+| `runs-on: ubuntu-*` | on pipemesh.io, `runner: linux-amd64-medium` (x86-64, like GitHub's), or nothing for the default, an arm64 runner, when the job's tools have arm64 builds — prefer arm64 for new work, keep amd64 for what downloads x86-64 binaries or must ship amd64 natively. On a self-hosted instance, ask which runners it offers (definition.md → *Runners*). Pick `image:` for the toolchain |
+| `runs-on: ubuntu-*-arm` | nothing on pipemesh.io (its default is arm64), or a bigger `linux-arm64-*` runner |
+| `runs-on: ubuntu-*-xl` / larger GitHub runners | a bigger runner: on pipemesh.io `linux-amd64-large` or `linux-amd64-xlarge`; elsewhere the instance's, by name |
 | `runs-on:` self-hosted labels / `macos-*` / `windows-*` | `runner: <name>` — a runner the organization creates (`npx pipemesh runners create <name>`) and joins machines to — or run the job on Actions (`github_actions:`) |
-| a step running `docker`, Testcontainers or `docker compose` | `dockerd: true` on the job (jobs with an `oci` entry Pipemesh builds, `build:`, get it already) |
+| a step running `docker`, Testcontainers or `docker compose` | nothing on pipemesh.io, whose runners all have a Docker daemon; elsewhere a `runner:` that has one |
 | `container: image` | `image:` |
 | `services:` | not supported (ignored): start it in the script — patterns.md §12 |
 | `steps: - run:` | lines of `script:` (one shell, `set -e`; `working-directory:` → `cd`; `shell: python` → `python - <<'EOF'`) |
@@ -85,7 +85,7 @@ job.
 | `aws-actions/amazon-ecr-login` | `aws ecr get-login-password … \| docker login …` in the script |
 | `docker/login-action` | `docker login` in the script with a secret |
 | `docker/setup-buildx-action`, `setup-qemu-action` | nothing on the default job image (buildx included) |
-| `docker/build-push-action` | `docker build` + `docker push` in the script, then `pipemesh produce oci <key> --ref <repo> --digest <sha256>` (artifacts-and-caching.md → Images). Hosted runners are arm64: GitHub's `ubuntu-latest` built amd64 — check the target. An image only later jobs use (tests, `container:`) goes to Pipemesh's registry instead: `dockerd: true`, `pipemesh login`, then `docker buildx build --push -t "$(pipemesh place <key>)" .` |
+| `docker/build-push-action` | `docker build` + `docker push` in the script, then `pipemesh produce oci <key> --ref <repo> --digest <sha256>` (artifacts-and-caching.md → Images). The image is its runner's architecture, arm64 by default on pipemesh.io; GitHub's `ubuntu-latest` built amd64 — check the target. An image only later jobs use (tests, `container:`) goes to Pipemesh's registry instead: `pipemesh login`, then `docker buildx build --push -t "$(pipemesh place <key>)" .` |
 | `./gradlew jib` / `mvn jib:build` | the same command in a JDK `image:`. To your registry: `crane auth login` first (Jib reads that login; the digest check needs crane or docker), then `pipemesh produce oci <key> --ref <repo> --digest "$(cat build/jib-image.digest)"`. Only for later jobs: `pipemesh login`, then `-Djib.to.image="$(pipemesh place <key>)"`, nothing else |
 | `crane copy`, `skopeo copy`, `docker pull` + `docker push` mirroring an upstream image | `pipemesh login`, then `crane copy "$UPSTREAM" "$(pipemesh place <key>)"` under an `oci` key; later jobs consume it and run in it with `image: !env NAME` |
 | `azure/setup-helm`, `azure/setup-kubectl` | install the pinned binary in the script, or use an image that has it |

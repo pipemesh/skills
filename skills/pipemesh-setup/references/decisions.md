@@ -92,8 +92,8 @@ question:
    child pipeline per service (each with its own board)? Recommend the
    child pipelines when services deploy independently and there are
    more than two or three of them.
-6. **Image architecture.** Hosted runners are arm64 unless a job names
-   a `linux-amd64-*` size. When the repository builds container images
+6. **Image architecture.** A job builds for its runner's architecture: on
+   pipemesh.io arm64, unless it names a `linux-amd64-*` runner. When the repository builds container images
    or native binaries that run on amd64 machines, ask how to build them
    — on an amd64 runner, cross-compile, emulate with QEMU, or deploy
    arm64 (artifacts-and-caching.md → Images) — instead of silently
