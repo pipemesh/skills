@@ -181,8 +181,9 @@ Why it is shaped like this:
 Build and push in the script, then record the image as an `oci` entry
 with `pipemesh produce` (it verifies the digest in the registry).
 Consumers get `registry/repo@sha256:…`. No `image:` on the build job:
-Pipemesh's job image has the Docker CLI, buildx and the AWS CLI, and
-`dockerd: true` gives the job a Docker daemon.
+Pipemesh's job image has the Docker CLI, buildx and the AWS CLI. The
+job's runner must have a Docker daemon (all of pipemesh.io's do;
+definition.md → *Runners*).
 
 ```yaml
 pipeline:
@@ -195,7 +196,6 @@ pipeline:
     image:
       job_type: build
       stage: build
-      dockerd: true                              # docker build needs a daemon
       # docker build . sends this as the build context: list everything
       # the Dockerfile COPYs, plus .dockerignore
       checkout:
@@ -481,7 +481,7 @@ jobs:
   `contents: read`); entries become `$PIPEMESH_<PATH>` variables in the
   run. `- uses: pipemesh/produce@v1` emits an image entry.
 - A `github_actions:` job can't also have `script`, `setup`, `uses`,
-  `image`, `services`, `runner`, `dockerd`, `secrets`,
+  `image`, `services`, `runner`, `secrets`,
   `id_tokens`, `cache`, or an `oci` entry with `build:` or `verify:` —
   the Actions run is the execution. Secrets stay in GitHub.
 - The Pipemesh GitHub App needs **Actions: read and write**; an
@@ -774,9 +774,8 @@ sign_app:
     signed: out/App.zip
 ```
 
-Jobs without `runner:`, or with a hosted size, run on Pipemesh's
-hosted runners. A job that names the organization's own runner never
-runs on hosted compute — it waits for one of that runner's machines (the
+A job without `runner:` runs on the instance's Default runner. A job
+that names the organization's own runner runs nowhere else — it waits for one of that runner's machines (the
 open-source `gitlab-runner` agent, joined with a token from **Settings
 → Organization → Runners** or `npx pipemesh runners token
 mac-signing`; onboarding.md §6). The checkout is enforced there too.
@@ -784,8 +783,8 @@ mac-signing`; onboarding.md §6). The checkout is enforced there too.
 ## 12. Tests that need a database (there is no `services:`)
 
 `services:` loads but is ignored by the runners. Start the dependency
-in the script instead. With no `image:`, the job image has Docker and
-hosted runners start its daemon, so the GitHub/GitLab `services:` block
+in the script instead. With no `image:`, the job image has the Docker CLI,
+and on a runner with a Docker daemon the GitHub/GitLab `services:` block
 becomes two `docker run`s:
 
 ```yaml

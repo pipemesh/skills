@@ -163,10 +163,9 @@ job can pull from Pipemesh's registry (every read needs a credential
 Pipemesh mints for one job), so an image a cluster or platform pulls is
 always case 1.
 
-**Architecture first.** Pipemesh's hosted runners are **Linux arm64**
-by default and **amd64** when the job names a `linux-amd64-*` size. (On
-a self-hosted instance, a job without a size runs on the architecture
-of the instance's runner; ask its admin.)
+**Architecture first.** A job runs on its runner's architecture, which
+is the instance's to say: on pipemesh.io, arm64 unless the job names a
+`linux-amd64-*` runner; on a self-hosted instance, ask its admin.
 Every `image:` needs a variant for the job's architecture (the official
 language images have both), and what a job builds — `docker build` and
 images Pipemesh builds, native modules `npm ci` compiles or downloads,
@@ -175,13 +174,13 @@ unless the job asks for another platform. When the deploy target is
 amd64 (most x86 clusters, many PaaS runtimes), ask the user which way
 to go:
 
-- **Build on amd64**: `runner: linux-amd64-small` (or `-medium`) on the
-  job that builds it — native, no emulation; an image Pipemesh builds
+- **Build on amd64**: an amd64 runner (`runner: linux-amd64-medium` on
+  pipemesh.io) on the job that builds it — native, no emulation; an image Pipemesh builds
   there (`build:`) is amd64.
 - **Cross-compile** where the toolchain can (Go with `GOARCH`, a JVM
   jar, a JS bundle): a `FROM --platform=$BUILDPLATFORM` build stage
   compiles for the target, no emulation needed.
-- **Emulate** (on a `dockerd: true` job): `docker run --privileged --rm tonistiigi/binfmt --install amd64`,
+- **Emulate** (on a runner whose Docker may run privileged containers): `docker run --privileged --rm tonistiigi/binfmt --install amd64`,
   then `docker buildx build --platform linux/amd64 --push --metadata-file meta.json …`
   (several times slower for emulated `RUN` steps). For one tag with
   both platforms, `docker buildx create --use` first and pass
@@ -203,14 +202,13 @@ Hub, GAR): build and push in the script with your own credentials,
 then record it as an `oci` entry with the `pipemesh produce` helper
 (the job checks the digest in the registry; see The check below). Run
 it with no `image:` — Pipemesh's job image has the Docker CLI, buildx
-and the AWS CLI — and with `dockerd: true`, which gives the job a
-Docker daemon.
+and the AWS CLI — on a runner with a Docker daemon (definition.md →
+*Runners*).
 
 ```yaml
 image:
   job_type: build
   stage: build
-  dockerd: true                   # docker build needs a daemon
   checkout:                       # all the Dockerfile COPYs
     - src
     - package.json
@@ -354,8 +352,8 @@ test:
 
 A pull request that changes `ci/` builds its own copy; other PRs use
 the default branch's. The entry says `type: oci` (`build:` without it
-is a load error), needs a hosted runner, and isn't on a
-`github_actions:` job. `pipemesh place` and `pipemesh creds` refuse a
+is a load error), needs a runner with a Docker daemon, and
+isn't on a `github_actions:` job. `pipemesh place` and `pipemesh creds` refuse a
 `build:` key: Pipemesh pushes it. Later jobs run in it
 (`image: !env NAME` on what they consume), or consume it and pull it
 (below).
@@ -439,10 +437,10 @@ lint:
   from their terminal.
 - Architecture: `crane copy` copies every platform the upstream has;
   Jib builds `linux/amd64` unless `jib.from.platforms` says otherwise,
-  and a job on the default arm64 runner that runs in the image
+  and a job on an arm64 runner that runs in the image
   (`image: !env NAME`) needs `linux/arm64`. The `crane` tarball is
-  `…_Linux_arm64` on arm64 runners, `…_Linux_x86_64` on
-  `linux-amd64-*`.
+  `…_Linux_arm64` on arm64 runners, `…_Linux_x86_64` on amd64
+  ones.
 - Where the registry lives doesn't change any of this: on a
   self-hosted instance it is Pipemesh's own (Zot, at the instance's
   host) unless its admin opted into ECR; on pipemesh.io it is ECR.
@@ -456,7 +454,6 @@ An image anywhere else the job pulls with its own credentials.
 contract_tests:
   job_type: build
   stage: test
-  dockerd: true
   consumes:
     API_IMAGE: api_image/api
   checkout:

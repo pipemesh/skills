@@ -321,8 +321,8 @@ Each machine joins with `gitlab-runner register --url <Pipemesh>
 executor). Any number of machines can share a token. The web app shows
 the token on creating the runner and on its **New token**. There is no
 `--registration-token` flow. Jobs naming a runner
-never run on hosted compute; they wait for one of its machines, and
-their card says why. Pull requests' runs never reach a runner created
+run on nothing else; they wait for one of its machines, and their card
+says why. Pull requests' runs never reach a runner created
 without `--pull-requests`. Images used on your runners need bash, git,
 curl and tar.
 
@@ -393,11 +393,11 @@ these changes something: ask first.
   ones that matter required in branch protection; GitHub's merge queue
   works with them unchanged. A PR that breaks the definition gets a
   failing `config` check whose log is the load error.
-- Hosted runners are metered per organization: on pipemesh.io 20 vCPU
-  at once (10 small jobs) and 2,000 build minutes a month, weighted by
-  size (micro ¼×, small 1×, medium 2×, large 4×; a Docker daemon
-  doubles it), shown in **Settings → Organization → Compute** and by
-  `npx pipemesh@latest compute`. A job over a compute limit is held
+- The instance's runners are metered per organization in vCPU-minutes
+  (a job's minutes times its runner's vCPU), with a cap on the vCPU and
+  jobs at once. The limits and the month's usage are in **Settings →
+  Organization → Compute** and in `npx pipemesh@latest compute`: quote
+  them from there. A job over a compute limit is held
   (*queued · held*), not failed; storage is the other way round
   (above). Only a Pipemesh admin changes a limit (Pipemesh admin →
   Compute).

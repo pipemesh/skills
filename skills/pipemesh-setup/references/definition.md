@@ -269,10 +269,9 @@ back a workflow entry and `job_type: workflow` jobs at once; a
 | `produces` | entries this job outputs (files, images): a path, `oci`, or `{ type, path, expire, when, build, verify }`. An `oci` entry (`type: oci`) with `build: <dir>` (or `{context, dockerfile, args}`) is an image Pipemesh builds and keeps; one without `build:` the script pushes to `$(pipemesh place <key>)` after `pipemesh login`, or records with `pipemesh produce`, and `verify:` (bash) replaces the check of an image it records — see artifacts-and-caching.md → Images |
 | `reports` | what the job writes for people to read, shown in the job's Reports tab: `key: <path>` or `key: { path, title, expire }`. A directory with `index.html` is a site, a `.md` file a document, an image an image. Uploaded whatever the outcome; a missing one never fails the job. Not consumable and not in the fingerprint: an output a job also reads goes under `produces:` too. On `github_actions:` jobs a key is the run's Actions artifact of that name. Not on `job_type: workflow`/`pipeline` (their body's jobs declare them). Reports count toward the organization's artifact storage and expire as artifacts do unless `expire:` says otherwise; a site holds at most 10,000 files |
 | `cache` | `key`, `restore_keys`, `paths`, `policy` — see artifacts-and-caching.md |
-| `runner` | where it runs: a hosted size — `linux-arm64-micro` (¼ vCPU / 512 MiB, no Docker daemon: for a notification or a tag), `linux-arm64-small` (default, 2 vCPU / 6.5 GiB), `linux-arm64-medium` (4 / 13 GiB), `-large` (8 / 26, on request), and the same sizes on x86-64 as `linux-amd64-micro`, `-small`, `-medium`, `-large` — or the organization's own runner by name. No `xlarge`. Build minutes count by size: micro ¼×, small 1×, medium 2×, large 4×, and a Docker daemon doubles them |
-| `dockerd` | `true`: the job gets a Docker daemon (Testcontainers, `docker compose`, `docker build`); an `oci` entry with `build:` implies it. Without it the `docker` CLI has no daemon |
+| `runner` | where it runs: a runner the instance offers, or the organization's own, by name (see *Runners* below). Absent: the instance's Default runner |
 | `matrix` | load-time expansion |
-| `timeout_seconds` | integer; default 3600 on Pipemesh runners, and at most 3600 on hosted ones |
+| `timeout_seconds` | integer; default 3600 on Pipemesh runners, and at most the runner's own limit when it has one |
 | `retry` | re-attempts a failed job in a workflow run |
 | `allow_failure` | `true`: a failure doesn't block what follows (the job publishes nothing) |
 | `repo`, `repos` | work in / mount another declared repository |
@@ -362,8 +361,8 @@ checkout:                 # everything but these
   the repository root (for a job with `repo:`, that repository's root).
   Quote an entry that starts with `*` (`"**/Dockerfile"`); others,
   `${{ … }}` included, need no quotes in a block list.
-- **It is enforced.** On Pipemesh's hosted runners and on your own
-  runners the job's workspace holds exactly what it checks out (a
+- **It is enforced.** On the instance's runners and on your own the
+  job's workspace holds exactly what it checks out (a
   sparse checkout), plus what it consumes. A file the list leaves out
   isn't there, and a script that reads it fails. So keep it coarse:
   whole directories, and for "everything but", `"**"` with exclusions,
@@ -443,13 +442,43 @@ its definition alone: it runs once and then is reused or shows
 *no changes* on every revision. It loads, with a warning: list what it
 reads in `checkout:`, or make it a `job_type: task`.
 
+## Runners
+
+Pipemesh has no machine sizes. A runner is a name, and whoever operates
+the instance decides which ones exist and what each is: its CPU, memory,
+architecture, whether it has a Docker daemon, and which organizations may
+use it. Never invent a name or quote specs from memory: `pipemesh check`
+accepts any name, and a job that names a runner the organization isn't
+offered waits, with the reason on its card.
+
+- **pipemesh.io** offers `linux-arm64-*` and `linux-amd64-*`, each ending
+  in `micro`, `small`, `medium`, `large` or `xlarge`, smallest first. All
+  have a Docker daemon. A job without `runner:` runs on
+  `linux-arm64-small`. Start there and move a job that runs out of memory
+  one name up.
+- **A self-hosted instance** has its own names and its own Default
+  runner. They're listed in **Pipemesh admin → Runners**, with a
+  description and the vCPU a job holds: ask the user, or their admin,
+  before writing `runner:`. A job without one waits when the instance
+  has no Default runner.
+- **The organization's own**: `npx pipemesh runners list` (onboarding.md §6).
+
+**Docker** (Testcontainers, `docker compose`, `docker build`, an `oci`
+entry with `build:`) needs a runner with a daemon; no key turns one on.
+Without it the `docker` CLI still does what needs none (`docker login`,
+`docker buildx imagetools`).
+
+**Usage** counts in vCPU-minutes: the job's time, rounded up to the
+minute, times its runner's vCPU. The organization's own runners aren't
+metered.
+
 ## Executors
 
 A `build`, `deploy` or `task` names exactly one executor:
 
 - **`script:`** (with `setup:`, `image:`, `services:`,
-  `runner:`, `dockerd:`, `cache:`, `secrets:`, `id_tokens:`): Pipemesh's
-  hosted runners, or your own (`runner: <name>`).
+  `runner:`, `cache:`, `secrets:`, `id_tokens:`): a runner of the
+  instance's, or your own (`runner: <name>`).
 - **`uses:`**: a component, which brings the execution keys.
 - **`github_actions:`**: an Actions workflow, dispatched and waited for.
   The executor is where the job runs, not what it is: a deploy that
@@ -477,7 +506,7 @@ deploy_prod:
   `produces:` imports the run's Actions artifact named `dist`) and
   `reports:`, and none of
   `script`, `setup`, `uses`, `image`, `services`, `runner`,
-  `dockerd`, `secrets`, `id_tokens`, `cache`, nor an `oci` entry with `build:` or `verify:` — secrets stay in GitHub.
+  `secrets`, `id_tokens`, `cache`, nor an `oci` entry with `build:` or `verify:` — secrets stay in GitHub.
 - **Its checkout is read from the workflow file** at each revision,
   over every job of it and of each local reusable workflow it calls:
   `actions/checkout` with `sparse-checkout:` → those directories (plus
@@ -740,7 +769,8 @@ replacement:
 | `checkout:` on a `job_type: workflow`/`pipeline` job | nothing: its body's jobs say what they read; a pipeline job names the files it watches in `fingerprint: { checkout: }` (a list), and without `fingerprint:` hands every revision over |
 | a pipeline job's fingerprint derived from everything its body reads | gone: without `fingerprint:` it hands every revision over; with it, only what it names counts (plus the body's text, its `env:`, and the Settings variables and secrets the body reads) |
 | `publish:` | an image Pipemesh builds is a `produces:` entry with `type: oci` and `build: <directory>`; an image only your jobs use the script pushes to `$(pipemesh place <key>)`; any other the script pushes and records with `pipemesh produce` |
-| `tags:` (runner labels) | `runner:`, a hosted size or the organization's own runner by name |
+| `tags:` (runner labels) | `runner:`, one runner by name |
+| `dockerd:` | gone: a Docker daemon is the runner's. Drop the key, and name a runner that has one under `runner:` when the job's doesn't |
 | `rules:` | `checkout:` lists what the job reads, and `job_type:` decides when it runs |
 | `config:` | the names under `vars:` (`vars: [NAME]`) |
 | `variables:` | `env:` (literals) and `vars:` (names read from Settings) |
