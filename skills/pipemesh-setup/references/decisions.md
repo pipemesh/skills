@@ -126,15 +126,18 @@ the assumption at the top of the summary.
   component (`nx/fingerprint@1`, `turbo/fingerprint@1`,
   `bazel/fingerprint@1`) and produces one artifact per service; one
   `job_type: pipeline` job per service runs a shared `type: pipeline`
-  service body, with `SERVICE: <name>` under its `env:`, and
-  watches only its service's artifact (`fingerprint: { artifacts:
-  [graph/<name>] }`), so it hands the revision over only when that
-  artifact changed. See `patterns.md`.
+  service body and passes it `with: { service: <name> }`. The body's
+  build consumes its service's artifact
+  (`INPUTS: ../graph/${{ params.service }}`) and names it in
+  `checkout_fingerprint: !env INPUTS`: it checks out the whole tree, and
+  the service receives a revision only when that artifact, or something
+  else its jobs read, changed. See `patterns.md`.
 - **Several services, no build graph** (plain directories): the same
-  dispatch shape without the graph job. Each pipeline job names the
-  directories it watches: `fingerprint: { checkout: [services/<name>,
-  libs/shared] }`. A pipeline job without `fingerprint:` hands every
-  revision to its child.
+  dispatch shape without the graph job. The body's build lists the
+  directories it reads (`checkout: [services/${{ params.service }},
+  libs/shared]`), and those decide which services receive a revision. A
+  build with `checkout: true` and no `checkout_fingerprint:` brings its
+  service every revision.
 - **The service is spread over several repositories** (client library
   in one, consumer in another): one pipeline declaring `repos:`; jobs
   pick their repository with `repo:`. Every declared repository must be
@@ -157,14 +160,14 @@ job's commands do, not from its name:
 | ships to an environment or to users: deploy what it consumes, migrate, apply infrastructure, release a package from the pipeline | `deploy` | skips when its fingerprint matches its last success (*no changes*); after a failed or cancelled run, runs in full until one succeeds | `false` by default | **pipelines only** |
 | anything that must run every time: smoke tests against a live URL, notifications, checks that read pull-request context (commit-message lint), a PR preview deploy, a tag release in a workflow | `task` | every time | `false` by default | pipelines, workflows |
 | runs a body (a CI suite, the PR checks) as one node and waits for its verdict | `workflow` | every time; each build in its body reuses an earlier pass with the same fingerprint and hands up that pass's artifacts | not allowed | pipelines, workflows |
-| hands the revision to a child pipeline (one per service in a monorepo) | `pipeline` | without `fingerprint:`, every revision; with it, only when something it names changed | not allowed (`fingerprint.checkout` names the files it watches) | **pipelines only** |
+| hands the revision to a child pipeline (one per service in a monorepo) | `pipeline` | when something its child's jobs read changed | not allowed (its child's jobs say what they read) | **pipelines only** |
 
 A build's or deploy's fingerprint covers the job's definition, the
 files it checks out, the digests of what it consumes, its parameters
 and the versions of the secrets and config it declares. A pipeline
-job's fingerprint is what its `fingerprint:` names (`artifacts:`,
-`checkout:`), plus its body's text, its `env:` and the Settings
-variables and secrets the body reads.
+job's fingerprint is what its child's jobs read from outside the child
+(the files they check out, `../` artifacts, exports, images, Settings
+variables and secrets), plus its body's text, its `with:` and its `env:`.
 
 Judgment calls:
 

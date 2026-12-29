@@ -370,7 +370,7 @@ these changes something: ask first.
   and push again. The job's Rules tab on the board shows its effective
   job type and checkout, and where each came from (for a workflow or
   pipeline job, also the artifacts its body reaches, and for a pipeline
-  job what its `fingerprint:` watches). A workflow or pipeline job takes no
+  job what each of its child's jobs reads). A workflow or pipeline job takes no
   `checkout:`: fix the body's job that reads the file.
 - **A job that consumes an expired artifact** fails before its script:
   "consumes DIST: build/dist expired on <date> — re-run build at
