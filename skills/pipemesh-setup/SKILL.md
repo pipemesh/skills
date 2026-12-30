@@ -165,7 +165,7 @@ job's job_type*):
 | ships what it consumes to an environment — **pipelines only** | `deploy` | skips when its fingerprint matches its last success (*no changes*); after a failed or cancelled run, runs in full until one succeeds | `false` by default |
 | must run every time: smoke tests, notifications, checks that read pull-request context | `task` | every time | `false` by default |
 | runs a body (a CI suite) as one node and waits for it | `workflow` | every time; the builds in its body reuse what they can | not allowed |
-| hands the revision to a child pipeline (one per service) — **pipelines only** | `pipeline` | without `fingerprint:`, every revision; with it, when something it names changes | not allowed (`fingerprint.checkout` names files) |
+| hands the revision to a child pipeline (one per service) — **pipelines only** | `pipeline` | when something its child's jobs read changed | not allowed (its child's jobs say what they read) |
 
 Nothing defaults: a job without `job_type:` is a load error naming the
 first untyped job. `skip:` is deprecated and ignored: a job that still
@@ -241,9 +241,8 @@ The rules that most often go wrong — they differ from other CI systems:
 
 1. **`stage:` does not order execution.** A job waits only for the jobs
    in its `needs:` and the producers of what it `consumes:` (a workflow
-   or pipeline job: of what its body reaches with `../`, and a pipeline
-   job of its `fingerprint.artifacts` too). Translate stage order into
-   explicit `needs:` edges.
+   or pipeline job: of what its body reaches with `../`). Translate stage
+   order into explicit `needs:` edges.
 2. **One branch is watched: the one the repository was added with**
    (its default branch, recorded by name). The pipeline follows it (no
    trigger; one per repository, registered as `pipeline`). Pull
@@ -348,10 +347,11 @@ The rules that most often go wrong — they differ from other CI systems:
    enforce it. A suite that runs as one node is `job_type: workflow`
    with `body:` (a `type: workflow` body); one pipeline per service is
    `job_type: pipeline` with `body:` (a `type: pipeline` body) and
-   `env:`. Without `fingerprint:` it hands every revision to its
-   child; with `fingerprint:` it holds a revision until something it
-   names changes — the service's own fingerprint artifact
-   (`fingerprint.artifacts`) or directories (`fingerprint.checkout`).
+   `with:` (the values for the body's `params:`). It hands a revision
+   over when something its child's jobs read changed, so narrow what
+   those jobs read: list directories in their `checkout:`, or, with a
+   build graph, give the build a `checkout_fingerprint:`. Never write
+   `fingerprint:` on it: it is going away.
 9. **Images you deploy are built and pushed in the script** to your
    registry, then recorded with `pipemesh produce oci <key> --ref <repo> --digest <sha256>`
    and deployed by digest; the job checks the digest with docker or
@@ -458,9 +458,8 @@ list out), and exits 1 on an error. The loader stops at the first
 error, so fix it and run again until the definition loads. Fix or consciously accept each warning — in
 particular *reads nothing* (a build or deploy with no input runs once and then
 skips every revision: list what it reads in `checkout:`, or make it a
-`job_type: task`; a `job_type: pipeline` job whose `fingerprint:`
-names nothing: name what it watches in `fingerprint:`, or leave
-`fingerprint:` out to hand every revision over). Read the
+`job_type: task`; a `job_type: pipeline` job whose child's jobs read
+nothing from outside it is handed one revision, then none). Read the
 job list against the inventory: each build checks out what it
 compiles, each deploy what it runs, each task what it needs.
 

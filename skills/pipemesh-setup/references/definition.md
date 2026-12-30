@@ -236,7 +236,8 @@ value on every trigger. Values arrive in the run as variables.
 
 A body is `type:` (`workflow` or `pipeline`; required when the body
 stands alone), `stages:` (a list, required), `jobs:` (a map, required),
-optional `env:` (body-wide), and for pipelines optional `repos:`.
+optional `env:` (body-wide), optional `params:` (what the job that runs
+the body passes with `with:`), and for pipelines optional `repos:`.
 Nothing else — no `kind:`, no triggers. A `type: workflow` body can
 back a workflow entry and `job_type: workflow` jobs at once; a
 `type: pipeline` body backs the pipeline or `job_type: pipeline` jobs.
@@ -250,14 +251,14 @@ back a workflow entry and `job_type: workflow` jobs at once; a
 | `production` | **required on a `job_type: deploy`**, refused elsewhere: `true` when the deploy reaches production (what DORA, `pipemesh deployments` and `pipemesh deployed` count), `false` for staging, preview, canary. A matrix's variants share it; it changes nothing about how the job runs |
 | `stage` | **required**; must be one of the body's `stages`. Places the job on the board — does **not** order execution |
 | `checkout` | the repository files the job's work reads, and all its workspace holds: `true`, `false` or a list of paths. Default from the job type |
+| `checkout_fingerprint` | `!env NAME`, a file the job consumes: its digest says whether the checkout changed, in place of the files' own hash (checkout, below). On `build`, `deploy` and `task` jobs that check something out |
 | `reuse` | `job_type: build` only: `trusted` reuses only passes a trusted run made (never a pull request's own) |
 | `script` | shell, as a block scalar (`|`) or a list of lines; runs in `bash`. A block scalar reaches the job verbatim: blank lines and trailing spaces are kept, so a heredoc writes exactly what it says |
 | `before_script` / `after_script` | joined with `script` into one shell script under `set -e`: `after_script` does **not** run when `script` fails |
-| `uses` / `with` | run a component instead of a script |
+| `uses` / `with` | run a component instead of a script; on `job_type: workflow`/`pipeline`, `with` alone passes the body's `params:` |
 | `github_actions` | run the job as a GitHub Actions workflow and wait for it: the file (`deploy.yml`), or a map of `workflow`, `ref`, `inputs` |
 | `setup` | a list of steps, each `uses:` (and `with:`): script-only components prepended to `script` |
 | `body` | `job_type: workflow` and `job_type: pipeline` only: the body to run (`!ref`, `!include`, inline; its `type:` matches the job type) |
-| `fingerprint` | `job_type: pipeline` only: `artifacts:` (a list of `<job>/<key>`) and `checkout:` (a list of paths, or `false`) — what the job watches before it hands a revision over; without it, every revision is handed over (job_type: workflow and job_type: pipeline, below) |
 | `image` | a **public** container image with bash, git, curl and tar (private images: build them with an `oci` entry's `build:` and consume them), or `!env NAME`: the image a job variable holds: a `vars:` name pins it in Settings, a consumed `oci` entry runs in what another job built |
 | `services` | loads but is **ignored** by the runners — start services in the script (patterns.md §12) |
 | `env` | the job's environment variables, as literal strings; on `job_type: workflow`/`pipeline`, the child's |
@@ -299,7 +300,7 @@ deprecated and ignored (When a job runs, below).
 | `deploy` | skips when its fingerprint matches its last success (*no changes*); after a failed or cancelled run, runs in full until one succeeds | `false` by default | **pipelines** | an executor |
 | `task` | every time | `false` by default | pipelines, workflows | an executor |
 | `workflow` | every time; the builds in its body reuse what they can | not allowed | pipelines, workflows | a `type: workflow` body, waited for |
-| `pipeline` | without `fingerprint:`, every revision; with it, when something it names changed | not allowed (`fingerprint.checkout` names what it watches) | **pipelines** | a child pipeline (a `type: pipeline` body), handed the revision |
+| `pipeline` | when something its child's jobs read changed | not allowed (its child's jobs say what they read) | **pipelines** | a child pipeline (a `type: pipeline` body), handed the revision |
 
 - **`build`** reads the source and is hermetic, so an earlier pass with
   the same fingerprint can stand in for it. Tests, lint, image builds
@@ -322,8 +323,8 @@ deprecated and ignored (When a job runs, below).
   runs cannot. The board's Rules tab shows each effective value
   and where it came from: "checkout: true (from job_type: build)". For a
   `job_type: workflow`/`pipeline` job it also shows an `artifacts:` row
-  (what its body reaches with `../`, or `fingerprint.artifacts`) and,
-  for a pipeline job, what its `fingerprint:` watches. It warns when a run succeeded
+  (what its body reaches with `../`) and, for a pipeline job, what each
+  of its child's jobs reads. It warns when a run succeeded
   without writing a report the job declares (its output path likely
   moved).
   `npx pipemesh check` lists the effective values.
@@ -403,8 +404,14 @@ checkout:                 # everything but these
 - A `github_actions:` job's checkout is read from its workflow file
   (see Executors); `checkout:` on the job overrides that.
 - `job_type: workflow` and `job_type: pipeline` take no `checkout:` (a
-  load error): their jobs say what they read. A pipeline job names the
-  files it watches in `fingerprint.checkout` (below).
+  load error): their jobs say what they read.
+- **`checkout_fingerprint: !env NAME`** lets a consumed file stand for the
+  checkout in the job's fingerprint. The job still gets every file
+  `checkout:` names, but only that file's digest counts. Use it only with
+  a build graph (Nx, Turborepo, Bazel) whose hash covers everything the
+  job reads: a file it misses reuses an old build. Mounted `repos:` and
+  image build contexts still count by their files. Not with `matrix:`,
+  `repo:` or `github_actions:`.
 
 ## When a job runs
 
@@ -432,9 +439,9 @@ and the versions of its secrets/config.
 - **`task`** runs every time.
 - **`workflow`** runs every time; each build in its body reuses an
   earlier pass when it can and hands up that pass's artifacts.
-- **`pipeline`**, without `fingerprint:`, has no fingerprint and hands
-  every revision to its child. With `fingerprint:` it holds a revision
-  until something it names changes (below).
+- **`pipeline`** hands a revision over when something its child's jobs
+  read from outside the child changed since the last one it handed over
+  (below).
 
 A build or deploy that reads nothing (no checkout, no consumes, no
 consumed image, no `repos:`, no secrets or `vars:`) has a fingerprint of
@@ -532,49 +539,50 @@ orders:                                  # hand the revision to a child pipeline
   job_type: pipeline
   stage: dispatch
   body: !ref service                     # a type: pipeline body
-  env:                                   # the child's variables
-    SERVICE: orders
-  fingerprint:                           # optional: hold the revision until this changes
-    artifacts:                           # produced artifacts it watches (<job>/<key>)
-      - graph/orders
+  with:                                  # the values of the body's params:
+    service: orders
 ```
 
-- Both take `body:` (the child's body), `env:`, `stage:`, `needs:`,
-  `timeout_seconds:`, `allow_failure:`, `matrix:` and `was:`, and a
-  pipeline job `fingerprint:` — none of the executor keys, no
+- Both take `body:` (the child's body), `with:`, `env:`, `stage:`,
+  `needs:`, `timeout_seconds:`, `allow_failure:`, `matrix:` and `was:` —
+  none of the executor keys, no
   `consumes:`, `checkout:` or `reports:` (each a load error: the body's
   jobs say what they read and report), and no `produces:`: consumers
   name the body's artifacts by path (`ci/build/dist`).
 - **`job_type: workflow`** always runs. The jobs in its body reuse
   what they can: a build whose fingerprint matches an earlier pass
   hands up that pass's artifacts. There is no whole-workflow reuse.
-- **`job_type: pipeline`** without `fingerprint:` has no fingerprint:
-  it hands every revision to its child pipeline. A Settings edit starts
-  a revision of the parent, and the job hands it over. It settles as
-  *Dispatched*; the child promotes the revision on its own board.
-- **`fingerprint:`** (pipeline jobs only) holds a revision until
-  something it names changes. `artifacts:` lists produced artifacts
-  (`<job>/<key>`), which the job also waits for; `checkout:` is a list
-  of paths, or `false` (or left out) for no files — `true` is a load
-  error. The body's text, the job's `env:` and the Settings
-  variables and secrets the body reads always count. A shared body that
-  picks its service by a variable gets one job per service, each
-  watching its own artifact or directories. A `fingerprint.artifacts`
-  path that names a report is a load error (a report is no input). A
-  `fingerprint:` that names nothing warns: name what it watches, or
-  leave `fingerprint:` out to hand every revision over.
+- **`job_type: pipeline`** hands a revision over when something its
+  child's jobs read from outside the child changed since the last one it
+  handed over: files they check out, `../` artifacts, exports, images,
+  Settings variables and secrets. The body's text, `with:` and `env:`
+  count too. It settles as *Dispatched*; the child promotes the revision
+  on its own board.
+  - A child whose build checks out the whole repository receives every
+    revision that changes a file, unless the build has a
+    `checkout_fingerprint:`.
+  - A child's `repos:` can be compared only when the parent declares
+    them too; otherwise every revision is handed over.
+  - A `task` in the child runs only on the revisions the child receives.
+  - After a failed job in the child, retry it there: a revision that
+    changes nothing the child reads isn't handed over to try again.
+- **`params:` and `with:`** let one body serve many services. The body
+  declares its params as a component does; `${{ params.<name> }}` works in
+  any of its strings, `consumes:` and `checkout:` included, and is
+  replaced when the definition loads. A body reads its own params only,
+  and one run by its own entry is passed nothing, so its params need
+  defaults.
 - Inside a body, a consume of `../build/jar` names the parent's `build`
-  job's `jar` entry: the parent job waits for `build`. A pipeline job
-  watches it only when its `fingerprint.artifacts` names it. Never
-  write `consumes:` on the parent job for it.
+  job's `jar` entry: the parent job waits for `build`, and a new digest
+  hands the revision over. Never write `consumes:` on the parent job for
+  it.
 - The child lives under the parent: `…/repo/-/pipeline/<job>`.
 
 ## Ordering
 
 **A job waits only for what it names**: the jobs in `needs:` and the
 producers of what it `consumes:` (for a `job_type: workflow`/`pipeline`
-job, the producers of what its body reaches with `../`, and of its
-`fingerprint.artifacts`). A job that names nothing starts with
+job, the producers of what its body reaches with `../`). A job that names nothing starts with
 the revision, whatever its stage. When translating stage-ordered CI
 (GitLab, Jenkins stages, CircleCI workflows), add the `needs:` edges
 explicitly. Cycles are load errors.
@@ -757,7 +765,7 @@ replacement:
 | a standalone body, job or component without `type:` | the load error names its shape: add `type: workflow`, `pipeline`, `job` or `component` |
 | `kind: pipeline` / `kind: workflow` at the top of a body | `type: pipeline` / `type: workflow`, matching where the body is used |
 | `paths:` on a job | `checkout:` (an empty `paths:` → `checkout: false`; no `paths:` → `checkout: true`, which only a build defaults to) |
-| `delegate:` with `type: workflow` or `type: pipeline` and `params:` (`body`, `variables`) | `job_type: workflow` / `job_type: pipeline` with `body:`, `env:` (and, for a pipeline, what narrows the hand-over: `fingerprint:` with `artifacts:` and `checkout:`) on the job |
+| `delegate:` with `type: workflow` or `type: pipeline` and `params:` (`body`, `variables`) | `job_type: workflow` / `job_type: pipeline` with `body:`, `env:` or the body's `params:` and `with:` on the job |
 | `delegate:` with `type: github_actions` and `params:` (`workflow`, `inputs`) | `github_actions:` (`workflow`, `inputs`) on a build, deploy or task |
 | `trigger:` | as `delegate:` |
 | `paths:` in a mount under a job's `repos:` | `checkout:` |
@@ -765,9 +773,9 @@ replacement:
 | `workload:` on a job | `body:` (`!ref`, `!include` or inline) |
 | `artifacts:` on a job | a `produces:` entry on the job that writes the files, named under `consumes:` by each job that reads them |
 | `github_actions:` with `artifacts:` | a `produces:` file entry (`dist: file`): it imports the run's Actions artifact of the same name |
-| `consumes:` on a `job_type: workflow`/`pipeline` job | the body's jobs consume the parent's artifacts with `../` (`../build/jar`); a pipeline job's `fingerprint: { artifacts: }` says which ones it watches |
-| `checkout:` on a `job_type: workflow`/`pipeline` job | nothing: its body's jobs say what they read; a pipeline job names the files it watches in `fingerprint: { checkout: }` (a list), and without `fingerprint:` hands every revision over |
-| a pipeline job's fingerprint derived from everything its body reads | gone: without `fingerprint:` it hands every revision over; with it, only what it names counts (plus the body's text, its `env:`, and the Settings variables and secrets the body reads) |
+| `consumes:` on a `job_type: workflow`/`pipeline` job | the body's jobs consume the parent's artifacts with `../` (`../build/jar`) |
+| `checkout:` on a `job_type: workflow`/`pipeline` job | nothing: its body's jobs say what they read |
+| `fingerprint:` on a pipeline job | still loads, and is going away: remove it. What its child's jobs read decides. For `artifacts: [graph/<service>]`, give the child's build `consumes: { INPUTS: ../graph/${{ params.service }} }` and `checkout_fingerprint: !env INPUTS`; for `checkout: [<dirs>]`, list the directories in the child jobs' own `checkout:` |
 | `publish:` | an image Pipemesh builds is a `produces:` entry with `type: oci` and `build: <directory>`; an image only your jobs use the script pushes to `$(pipemesh place <key>)`; any other the script pushes and records with `pipemesh produce` |
 | `tags:` (runner labels) | `runner:`, one runner by name |
 | `dockerd:` | gone: a Docker daemon is the runner's. Drop the key, and name a runner that has one under `runner:` when the job's doesn't |

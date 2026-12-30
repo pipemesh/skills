@@ -491,9 +491,10 @@ jobs:
 ## 7. Monorepo: one pipeline per service
 
 Each service gets a child pipeline with its own board; a revision
-reaches a service only when that service's inputs changed. The parent
-"dispatch" pipeline computes one fingerprint per service and hands the
-revision to each child whose fingerprint moved.
+reaches a service only when something its jobs read changed. The parent
+"dispatch" pipeline computes one fingerprint per service; each service's
+build consumes its own and names it in `checkout_fingerprint:`, so it
+checks out the whole tree but counts only that file.
 
 ```yaml
 service: !include .pipemesh/service.yaml      # a type: pipeline body
@@ -509,29 +510,22 @@ dispatch:
       stage: graph
       uses: nx/fingerprint@1                   # or turbo/fingerprint@1, bazel/fingerprint@1
       with:
-        image: node:24-bookworm
-        extra: .pipemesh/service.yaml deploy   # what the build tool can't see
+        image: node:24-bookworm                # add extra: for root files only the build's script reads
       produces:
         orders: fingerprints/orders
         payments: fingerprints/payments
     orders:
-      job_type: pipeline                       # the body is shared: watch only this service
+      job_type: pipeline                       # hands the revision over when something its child's jobs read changed
       stage: dispatch
-      fingerprint:
-        artifacts:                             # hands the revision over only when this changed
-          - graph/orders
       body: !ref service
-      env:
-        SERVICE: orders
+      with:                                    # the body's params
+        service: orders
     payments:
       job_type: pipeline
       stage: dispatch
-      fingerprint:
-        artifacts:
-          - graph/payments
       body: !ref service
-      env:
-        SERVICE: payments
+      with:
+        service: payments
 
 pipemesh:
   pipelines:
@@ -543,16 +537,26 @@ pipemesh:
 ```
 
 ```yaml
-# .pipemesh/service.yaml — instantiated once per service with $SERVICE set
+# .pipemesh/service.yaml — one child pipeline per service
 type: pipeline
+params:
+  service:
+    type: string
+    required: true
+env:
+  SERVICE: ${{ params.service }}               # for the scripts
 stages:
   - build
   - staging
   - production
 jobs:
   build:
-    job_type: build                            # checkout: true — npm ci and Nx read the whole workspace
+    job_type: build
     stage: build
+    consumes:
+      INPUTS: ../graph/${{ params.service }}   # this service's entry of the parent's graph job
+    checkout: true                             # npm ci and Nx read the whole workspace
+    checkout_fingerprint: !env INPUTS          # says whether any of it changed for this service
     image: node:24-bookworm
     secrets:
       - NX_CLOUD_ACCESS_TOKEN                  # remote cache writes from the default branch only
@@ -608,21 +612,33 @@ The service body is `type: pipeline` because `job_type: pipeline` jobs
 run it; writing `job_type: workflow` on `orders` instead is a load error
 naming both sides.
 
+- **The hash must cover everything the build runs and reads.** Every task
+  the build runs, tests included, goes in the component's `targets` (Nx)
+  or `tasks` (Turborepo), and every root file only its script reads in
+  `extra:`. A file nothing covers (a shared `tsconfig.base.json` that
+  Turborepo isn't told about in `globalDependencies`) reuses an old build
+  when it changes.
+- **Don't add what the deploys read to `extra:`.** `deploy/`, the image and
+  the service's pipeline file count by themselves.
+- **A secret keeps a pull request's build from being reused after the
+  merge**, because pull requests don't get it. Prefer a cache reached with
+  job identity.
+
 Per build tool (full guides: pipemesh.io/docs/nx-monorepo,
 /docs/turborepo-monorepo, /docs/bazel-monorepo):
 
 | Tool | Fingerprint component | Remote cache | PR checks |
 | --- | --- | --- | --- |
 | Nx | `nx/fingerprint@1` (`with:` image, install, with_target, targets, extra) | Nx Cloud: `NX_CLOUD_ACCESS_TOKEN` under `secrets:` on the service build; workspace default access read-only | a `build`: `npx nx run-many -t test build`; Nx Cloud is read-only without a token, so unchanged projects are cache hits |
-| Turborepo | `turbo/fingerprint@1` (`with:` image, install, turbo, deployables, extra) | `setup:` steps `vercel/turborepo-token@1` then `turbo/remote-cache@1` (keyless via OIDC), or `turbo/remote-cache@1` with a token secret for a self-hosted cache | a `build`: `pnpm turbo run build test`, no remote cache (the token could write) |
+| Turborepo | `turbo/fingerprint@1` (`with:` image, install, turbo, deployables, tasks, extra) | `setup:` steps `vercel/turborepo-token@1` then `turbo/remote-cache@1` (keyless via OIDC), or `turbo/remote-cache@1` with a token secret for a self-hosted cache | a `build`: `pnpm turbo run build test`, no remote cache (the token could write) |
 | Bazel | `bazel/fingerprint@1` (`with:` image, bazel, targets, extra), deployable targets tagged `deployable` | a `setup:` step `bazel/remote-cache@1`, and `BUILDBUDDY_API_KEY` under `secrets:` | a `build`: `bazel test //...`, no remote cache (PR runs get no secret) |
-| none (plain dirs) | no graph job: each `job_type: pipeline` job's `fingerprint.checkout` lists the service's directories (`services/orders`, `libs/shared`) instead of naming a fingerprint artifact | your tool's own | builds with narrowed checkouts (`services/orders`, `libs/shared`, `package.json`, …) |
+| none (plain dirs) | no graph job and no `checkout_fingerprint:`: the body's build lists its directories in `checkout:` (`services/${{ params.service }}`, `libs/shared`) | your tool's own | builds with narrowed checkouts (`services/orders`, `libs/shared`, `package.json`, …) |
 
 The deploy-only-on-new-artifact behaviour needs a **reproducible
 build** (same inputs → same bytes): esbuild, Bazel deploy jars and
 `jar --date=… ` + `javac -g:none` are; most bundlers can be made so.
 If the artifact isn't reproducible, deploys run on every build —
-dispatch still works, since it relies on the fingerprint.
+dispatch still works, since it relies on what the jobs read.
 
 ## 8. A CI image built inside the pipeline
 
