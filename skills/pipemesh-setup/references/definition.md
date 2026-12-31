@@ -247,11 +247,12 @@ back a workflow entry and `job_type: workflow` jobs at once; a
 | key | what it does |
 | --- | --- |
 | `type` | the shape, `job`: required when the job stands alone (its own file, a root key reached with `!ref`, or a job a `!ref` picks out of another definition, like `!ref ci.jobs.lint`), optional inline under `jobs:` |
-| `job_type` | **required**: what the job is — `build`, `deploy`, `task`, `workflow`, `pipeline`. Decides when the job runs, its `checkout:` default and where it may appear. A job without it is a load error naming the first untyped job |
+| `job_type` | **required**: what the job is — `build`, `test`, `deploy`, `task`, `workflow`, `pipeline`. Decides when the job runs, its `checkout:` default and where it may appear. A job without it is a load error naming the first untyped job |
 | `production` | **required on a `job_type: deploy`**, refused elsewhere: `true` when the deploy reaches production (what DORA, `pipemesh deployments` and `pipemesh deployed` count), `false` for staging, preview, canary. A matrix's variants share it; it changes nothing about how the job runs |
+| `validations` | on a `job_type: deploy` only: the checks of what it deployed, a map of names; the deploy isn't done until they finish (*Validations*, below) |
 | `stage` | **required**; must be one of the body's `stages`. Places the job on the board — does **not** order execution |
 | `checkout` | the repository files the job's work reads, and all its workspace holds: `true`, `false` or a list of paths. Default from the job type |
-| `checkout_fingerprint` | `!env NAME`, a file the job consumes: its digest says whether the checkout changed, in place of the files' own hash (checkout, below). On `build`, `deploy` and `task` jobs that check something out |
+| `checkout_fingerprint` | `!env NAME`, a file the job consumes: its digest says whether the checkout changed, in place of the files' own hash (checkout, below). On `build`, `test`, `deploy` and `task` jobs that check something out |
 | `reuse` | `job_type: build` only: `trusted` reuses only passes a trusted run made (never a pull request's own) |
 | `script` | shell, as a block scalar (`|`) or a list of lines; runs in `bash`. A block scalar reaches the job verbatim: blank lines and trailing spaces are kept, so a heredoc writes exactly what it says |
 | `before_script` / `after_script` | joined with `script` into one shell script under `set -e`: `after_script` does **not** run when `script` fails |
@@ -298,6 +299,7 @@ deprecated and ignored (When a job runs, below).
 | --- | --- | --- | --- | --- |
 | `build` | reuses an earlier pass with the same fingerprint (*reused*), else runs | `true` by default | pipelines, workflows | an executor |
 | `deploy` | skips when its fingerprint matches its last success (*no changes*); after a failed or cancelled run, runs in full until one succeeds | `false` by default | **pipelines** | an executor |
+| `test` | reuses an earlier pass of the same inputs, against the same runs of the jobs it `needs:`, else runs | `false` by default | pipelines, workflows | an executor |
 | `task` | every time | `false` by default | pipelines, workflows | an executor |
 | `workflow` | every time; the builds in its body reuse what they can | not allowed | pipelines, workflows | a `type: workflow` body, waited for |
 | `pipeline` | when something its child's jobs read changed | not allowed (its child's jobs say what they read) | **pipelines** | a child pipeline (a `type: pipeline` body), handed the revision |
@@ -314,8 +316,14 @@ deprecated and ignored (When a job runs, below).
   rollback and holds exist only in a pipeline. A pull-request preview
   or a manual hotfix deploy is a `task` in a workflow. Every deploy
   says `production: true` or `production: false`.
+- **`test`** is for a suite over several deploys, or one too slow to
+  hold a deploy. It is reused like a build, but runs again when a job it
+  `needs:` has run. It doesn't keep the next revision out, so a smoke
+  test of one deploy goes under that deploy's `validations:` instead. It
+  takes no `produces:` (`reports:` stays), and must read something or
+  need a job. Unit tests and lint stay a `build`: the behavior is the same.
 - **`task`** is anything else; it runs every time a revision or run
-  reaches it (smoke tests, notifications, checks that read pull-request
+  reaches it (notifications, checks that read pull-request
   context such as the commit message). A job that must run every time
   is a task.
 - The checkout default can be overridden on the job (a `job_type: build`
@@ -436,6 +444,8 @@ and the versions of its secrets/config.
   *successful* run's (shown as *no changes*). After a failed or
   cancelled run it runs in full until one succeeds. Deploys exist only
   in pipelines (a workflow run has no earlier run to compare with).
+- **`test`** reuses an earlier pass like a build; its fingerprint also
+  covers the runs of the jobs it `needs:`.
 - **`task`** runs every time.
 - **`workflow`** runs every time; each build in its body reuses an
   earlier pass when it can and hands up that pass's artifacts.
@@ -448,6 +458,54 @@ consumed image, no `repos:`, no secrets or `vars:`) has a fingerprint of
 its definition alone: it runs once and then is reused or shows
 *no changes* on every revision. It loads, with a warning: list what it
 reads in `checkout:`, or make it a `job_type: task`.
+
+## Validations
+
+A deploy names the checks of what it deployed under `validations:`:
+
+```yaml
+deploy_staging:
+  job_type: deploy
+  production: false
+  stage: staging
+  consumes:
+    DIST: build/dist
+  checkout:
+    - deploy
+  script: ./deploy/deploy.sh staging dist
+  validations:
+    smoke:
+      checkout:
+        - scripts/smoke.sh
+      script: ./scripts/smoke.sh https://staging.example.com
+```
+
+- **They run once the deploy's script has succeeded**, side by side, each
+  on its own runner. Until they finish the deploy is *validating*: newer
+  revisions and the jobs that need the deploy wait, so each check sees
+  the revision it is for.
+- **Later jobs need the deploy**, never the validation: needing
+  `deploy_staging` already waits for its validations. Pipemesh
+  refuses `needs: deploy_staging/smoke`.
+- **One fails:** the deploy is *validation failed* and its revision goes
+  no further. What was deployed stays deployed until a rollback or the
+  next revision. Each validation can be retried alone, with **Retry** in
+  its panel.
+- **A deploy with *no changes* doesn't validate again.** When only a
+  validation changed (its files, its definition, a secret it uses), they
+  all run against what is deployed, and nothing is deployed again.
+- **Keys:** a `script:` or `uses:` with what it runs with (`setup`,
+  `image`, `runner`, `env`, `vars`, `secrets`, `id_tokens`, `cache`,
+  `timeout_seconds`), what it reads (`checkout`, `false` by default,
+  `consumes`, `repos`) and `reports`. It gets nothing from the deploy:
+  name its own secrets and tokens. No `job_type:`, `stage:`, `needs:`,
+  `produces:` or `github_actions:`: each is a load error.
+- **Only a `job_type: deploy` has them**, one that runs on GitHub Actions
+  too, and not together with `allow_failure:` or `matrix:`. A preview
+  deploy in a pull-request workflow is a `task`, so its smoke test is a
+  `task` that needs it.
+- **They hold the deploy for as long as they run.** A slow suite, or one
+  over several deploys, is a `job_type: test` that `needs:` them.
 
 ## Runners
 
@@ -481,7 +539,7 @@ metered.
 
 ## Executors
 
-A `build`, `deploy` or `task` names exactly one executor:
+A `build`, `test`, `deploy` or `task` names exactly one executor:
 
 - **`script:`** (with `setup:`, `image:`, `services:`,
   `runner:`, `cache:`, `secrets:`, `id_tokens:`): a runner of the
@@ -497,7 +555,7 @@ deploy_prod:
   production: true
   stage: production
   needs:
-    - smoke
+    - deploy_staging
   consumes:
     DIST: build/dist                       # fetched in the run with pipemesh/consume@v1
   github_actions:                          # or just: github_actions: deploy.yml

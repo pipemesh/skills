@@ -1,6 +1,6 @@
 ---
 name: pipemesh-setup
-description: Set up Pipemesh for a repository. Scans the existing CI/CD configuration (GitHub Actions, GitLab CI and other CI systems, Makefiles, deploy scripts, Dockerfiles, Nx/Turborepo/Bazel monorepos) and writes a pipemesh.yaml with the right pipelines and workflows, each job's job_type (build, deploy, task, workflow, pipeline) and the files it checks out, typed structures (type:) in block-style YAML, build artifacts passed by produces/consumes, caching, secrets and deploy stages; asks clarifying questions when the shape is unclear (pipeline vs workflow, where jobs run, environments); validates the definition and shows the user the board it will draw (npx pipemesh preview); offers to open a pull request; and explains how to turn it on in Pipemesh. Use this whenever the user mentions Pipemesh or pipemesh.yaml, wants to migrate or port their CI/CD to Pipemesh, onboard a repo to Pipemesh, or convert GitHub Actions or GitLab CI workflows into Pipemesh pipelines — and also to review, fix or extend an existing pipemesh.yaml, or to answer how a Pipemesh repository is doing, why a job failed, what went to production, whether a change was deployed, or how much artifact storage and how many build minutes its organization has used.
+description: Set up Pipemesh for a repository. Scans the existing CI/CD configuration (GitHub Actions, GitLab CI and other CI systems, Makefiles, deploy scripts, Dockerfiles, Nx/Turborepo/Bazel monorepos) and writes a pipemesh.yaml with the right pipelines and workflows, each job's job_type (build, test, deploy, task, workflow, pipeline) and the files it checks out, typed structures (type:) in block-style YAML, build artifacts passed by produces/consumes, caching, secrets and deploy stages; asks clarifying questions when the shape is unclear (pipeline vs workflow, where jobs run, environments); validates the definition and shows the user the board it will draw (npx pipemesh preview); offers to open a pull request; and explains how to turn it on in Pipemesh. Use this whenever the user mentions Pipemesh or pipemesh.yaml, wants to migrate or port their CI/CD to Pipemesh, onboard a repo to Pipemesh, or convert GitHub Actions or GitLab CI workflows into Pipemesh pipelines — and also to review, fix or extend an existing pipemesh.yaml, or to answer how a Pipemesh repository is doing, why a job failed, what went to production, whether a change was deployed, or how much artifact storage and how many build minutes its organization has used.
 ---
 
 # Pipemesh setup
@@ -15,8 +15,8 @@ declares what it runs in one file, `pipemesh.yaml`, at its root:
 - **workflows** — one-shot runs per trigger: pull requests, tags,
   schedules, pushes, manual runs.
 
-Every job says what it is (`job_type:` — `build`, `deploy`, `task`,
-`workflow` or `pipeline`; a job without one is a load error) and what
+Every job says what it is (`job_type:` — `build`, `test`, `deploy`,
+`task`, `workflow` or `pipeline`; a job without one is a load error) and what
 it reads (`checkout:`). The job type decides when the job runs and
 what it checks out by default. Every structure that stands on its own
 — a root definition, an included file, a component — says its shape
@@ -163,9 +163,17 @@ job's job_type*):
 | --- | --- | --- | --- |
 | reads the source and is hermetic: compile, test, lint, image build, a build-graph fingerprint | `build` | reuses an earlier pass with the same fingerprint (*reused*); runs when none matches | `true` by default |
 | ships what it consumes to an environment — **pipelines only** | `deploy` | skips when its fingerprint matches its last success (*no changes*); after a failed or cancelled run, runs in full until one succeeds | `false` by default |
-| must run every time: smoke tests, notifications, checks that read pull-request context | `task` | every time | `false` by default |
+| tests several deploys together, or one deploy for too long to hold it | `test` | reuses an earlier pass, but runs again when a job it `needs:` has run | `false` by default |
+| must run every time: notifications, checks that read pull-request context | `task` | every time | `false` by default |
 | runs a body (a CI suite) as one node and waits for it | `workflow` | every time; the builds in its body reuse what they can | not allowed |
 | hands the revision to a child pipeline (one per service) — **pipelines only** | `pipeline` | when something its child's jobs read changed | not allowed (its child's jobs say what they read) |
+
+**A smoke test of a deploy is not a job of its own.** Write it under the
+deploy's `validations:` (definition.md → *Validations*): it runs each
+time the deploy's script succeeds, newer revisions and the jobs that
+need the deploy wait for it, and it doesn't run when nothing was
+deployed. As a `task` it would run on every revision and could test a
+newer one than its own.
 
 Nothing defaults: a job without `job_type:` is a load error naming the
 first untyped job. `skip:` is deprecated and ignored: a job that still
@@ -470,7 +478,9 @@ The check does not flag these; look for them yourself:
 - a script that names a repository file its `checkout:` leaves out:
   the enforced checkout fails the job;
 - a deploy that checks out the whole repository: it redeploys on every
-  commit.
+  commit;
+- a `task` that `needs:` a deploy and tests what it deployed: move it
+  under that deploy's `validations:`.
 
 It needs Node 20 or newer and network access. Without them, check by
 hand against the rules in step 4 and definition.md. The same loader

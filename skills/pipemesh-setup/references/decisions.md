@@ -158,7 +158,8 @@ job's commands do, not from its name:
 | compiles, tests, lints, type-checks, builds an image or bundle, computes build-graph fingerprints — reads the source and is hermetic | `build` | reuses an earlier pass with the same fingerprint (*reused*), else runs | `true` by default | pipelines, workflows |
 | signs, packages, converts or scans what it consumes, reading no source | `build` with `checkout: false` | reuses an earlier pass with the same fingerprint (*reused*), else runs | `false` | pipelines, workflows |
 | ships to an environment or to users: deploy what it consumes, migrate, apply infrastructure, release a package from the pipeline | `deploy` | skips when its fingerprint matches its last success (*no changes*); after a failed or cancelled run, runs in full until one succeeds | `false` by default | **pipelines only** |
-| anything that must run every time: smoke tests against a live URL, notifications, checks that read pull-request context (commit-message lint), a PR preview deploy, a tag release in a workflow | `task` | every time | `false` by default | pipelines, workflows |
+| tests several deploys together (end-to-end), or one deploy for too long to hold it | `test` that `needs:` them | reuses an earlier pass, but runs again when a job it `needs:` has run | `false` by default | pipelines, workflows |
+| anything that must run every time: notifications, checks that read pull-request context (commit-message lint), a PR preview deploy, a tag release in a workflow | `task` | every time | `false` by default | pipelines, workflows |
 | runs a body (a CI suite, the PR checks) as one node and waits for its verdict | `workflow` | every time; each build in its body reuses an earlier pass with the same fingerprint and hands up that pass's artifacts | not allowed | pipelines, workflows |
 | hands the revision to a child pipeline (one per service in a monorepo) | `pipeline` | when something its child's jobs read changed | not allowed (its child's jobs say what they read) | **pipelines only** |
 
@@ -171,10 +172,16 @@ variables and secrets), plus its body's text, its `with:` and its `env:`.
 
 Judgment calls:
 
+- **A smoke test of one deploy is a validation, not a job**: write it
+  under the deploy's `validations:` (definition.md → *Validations*). It
+  runs each time the deploy ships something, and holds newer revisions
+  and later jobs until it finishes. A separate job after the deploy
+  doesn't hold it, so it could test a newer revision than its own.
 - **Tests are builds** when they depend only on the files they check
   out (unit, integration against services started in the script). A
-  test that reads something outside the repository and its consumes —
-  a live endpoint, the date — is a `task`.
+  test of what a deploy put live is a validation or a `test` (above);
+  one that reads anything else outside the repository and its consumes
+  — a third party's endpoint, the date — is a `task`.
 - **A test of an artifact** (it consumes the bundle and checks out
   nothing) is a `build` with `checkout: false`: a bundle it already
   tested reuses that run.

@@ -20,9 +20,10 @@ Sets up Pipemesh for a repository. Ask your agent something like
 3. **Write** `pipemesh.yaml` (and `.pipemesh/*.yaml` bodies), in block
    style: a pipeline that promotes each commit through build → staging
    → production, workflows for pull requests, tags and schedules, every
-   job's `job_type:` (`build`, `deploy`, `task`, `workflow`,
-   `pipeline`) and the files it checks out (`checkout:`, read from what
-   its commands use), a `type:` on every structure that stands alone
+   job's `job_type:` (`build`, `test`, `deploy`, `task`,
+   `workflow`, `pipeline`) and the files it checks out (`checkout:`,
+   read from what its commands use), smoke tests as a deploy's
+   `validations:`, a `type:` on every structure that stands alone
    (`pipeline`, `workflow`, `job`, `component`), build outputs handed to
    deploys by digest (`produces:` / `consumes:`), build reuse, caching,
    remote build caches, secrets by name, and keyless cloud access

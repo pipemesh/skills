@@ -71,15 +71,11 @@ pipeline:
       secrets:
         - STAGING_DEPLOY_TOKEN
       script: ./deploy/deploy.sh staging dist
-
-    smoke:
-      job_type: task                    # runs every time: it checks the live site
-      stage: staging
-      needs:
-        - deploy_staging
-      checkout:
-        - scripts/smoke.sh
-      script: ./scripts/smoke.sh https://staging.example.com
+      validations:                      # staging takes no other revision until these finish
+        smoke:
+          checkout:
+            - scripts/smoke.sh
+          script: ./scripts/smoke.sh https://staging.example.com
 
     deploy_production:
       job_type: deploy
@@ -87,7 +83,7 @@ pipeline:
       stage: production
       image: node:22-bookworm
       needs:
-        - smoke                         # production only takes what staging took and passed
+        - deploy_staging                # production only takes what staging took and validated
       consumes:
         DIST: build/dist
       checkout:
@@ -164,7 +160,9 @@ Why it is shaped like this:
   reuses the stored build. Every root file the tools read must be
   listed — a missing `tsconfig.json` fails the build. When in doubt,
   leave a build at its default `checkout: true` and narrow later.
-- `smoke` is a task: it reads a live URL, so it must run every time.
+- `smoke` is a validation of `deploy_staging`: it runs each time staging
+  is deployed, and staging takes no newer revision until it finishes. A
+  docs-only commit deploys nothing, so it doesn't run either.
 - PR checks are builds too: a pull request that leaves their checkout
   alone reuses the pipeline's pass. PRs never deploy, and the pipeline
   only sees the default branch.
