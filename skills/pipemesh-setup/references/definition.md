@@ -485,8 +485,8 @@ deploy_staging:
   revisions and the jobs that need the deploy wait, so each check sees
   the revision it is for.
 - **Later jobs need the deploy**, never the validation: needing
-  `deploy_staging` already waits for its validations. A job that needs
-  `deploy_staging/smoke` loads, but never starts.
+  `deploy_staging` already waits for its validations. Pipemesh
+  refuses `needs: deploy_staging/smoke`.
 - **One fails:** the deploy is *validation failed* and its revision goes
   no further. What was deployed stays deployed until a rollback or the
   next revision. Each validation can be retried alone, with **Retry** in

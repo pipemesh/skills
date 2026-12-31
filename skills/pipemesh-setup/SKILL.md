@@ -480,9 +480,7 @@ The check does not flag these; look for them yourself:
 - a deploy that checks out the whole repository: it redeploys on every
   commit;
 - a `task` that `needs:` a deploy and tests what it deployed: move it
-  under that deploy's `validations:`;
-- a `needs:` that names a validation (`deploy_staging/smoke`): that job
-  never starts. Name the deploy.
+  under that deploy's `validations:`.
 
 It needs Node 20 or newer and network access. Without them, check by
 hand against the rules in step 4 and definition.md. The same loader
