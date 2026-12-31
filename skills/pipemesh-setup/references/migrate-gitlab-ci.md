@@ -92,6 +92,7 @@ can't be connected yet; a repository that moved to GitHub but kept its
 | pushing to `$CI_REGISTRY_IMAGE` with `$CI_REGISTRY_USER` / `$CI_REGISTRY_PASSWORD` (docker, kaniko, Jib, crane) | for an image only later jobs use: an `oci` key without `build:`, `pipemesh login` (or `pipemesh creds <key> --username` / `--password` for a tool that takes a login), push to `$(pipemesh place <key>)`; consumers name it under `consumes:`. An image a cluster pulls stays in your registry, recorded with `pipemesh produce` (artifacts-and-caching.md → Images) |
 | `parallel: matrix:` | `matrix:` (`as: jobs` for independent lanes, `as: workflow` for one verdict) |
 | `environment: name: production` | `job_type: deploy` with `production: true` in the pipeline (a staging environment: `production: false`); the board shows what each job deployed. A review app per MR is a `job_type: task` in the PR workflow |
+| a smoke-test job in a stage after the deploy | `validations:` on that `job_type: deploy`; the jobs that needed the smoke test need the deploy |
 | `resource_group:` / `interruptible:` | not needed: a pipeline job runs one revision at a time and newer revisions supersede queued ones |
 | `extends:` / `!reference` / YAML anchors | `!ref` for whole values; components for variation |
 | `include: local:` | `!include .pipemesh/<file>.yaml` (a whole body or job; the file starts with its `type:`) |
